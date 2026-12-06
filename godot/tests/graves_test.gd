@@ -58,6 +58,17 @@ func _ready() -> void:
 	_check(Graves.strip_end([[999, ""]]) == 1000, "999 m -> 1000")
 	_check(Graves.strip_end([[1001, ""]]) == 1250, "1001 m -> 1250")
 
+	# Bins: 0-500 m in 5 cells of 100 m. Earlier runs [80 knight, 210 wizard, 95 wizard,
+	# 300 pig, 150 wizard, 64 knight, 410 devourer, 133 wizard, 175 wizard].
+	var earlier := [[80, "knight"], [210, "wizard"], [95, "wizard"], [300, "pig"], [150, "wizard"],
+		[64, "knight"], [410, "devourer"], [133, "wizard"], [175, "wizard"]]
+	var b := Graves.bins(earlier, 500, 5)
+	_check(b[0] == [["knight", 2], ["wizard", 1]], "0-100 m: knights 2, wizard 1 %s" % str(b[0]))
+	_check(b[1] == [["wizard", 3]], "100-200 m: wizards 3 %s" % str(b[1]))
+	_check(b[2] == [["wizard", 1]] and b[3] == [["pig", 1]] and b[4] == [["devourer", 1]], "200-500 m one each %s" % str(b))
+	_check(Graves.bins([[500, "pig"], [-5, "pig"]], 500, 5)[4] == [["pig", 1]], "the end lands in the last cell")
+	_check(Graves.bins([[10, "pig"], [20, "ghost"]], 500, 5)[0] == [["ghost", 1], ["pig", 1]], "a tie: the more recent first")
+
 	# Every locale: the line has both numbers in it.
 	for loc in ["es", "pt_BR", "fr", "de", "ja", "ko", "zh_Hans"]:
 		TranslationServer.set_locale(loc)

@@ -1268,8 +1268,8 @@ func _draw_pause(ci: CanvasItem) -> void:
 # one line names the killer that got the player most often (Graves.line).
 # The card is placed like the buttons: never over the killer, its pill, the
 # total, a button or the chips; skipped when nothing fits.
-const GRAVE_STRIP_W := 56.0
-const GRAVE_ICON := 9.0
+const GRAVE_STRIP_W := 60.0
+const GRAVE_ICON := 10.0
 const GRAVE_LINE_SIZE := 5.5
 var grave_card_rect := Rect2()  # UI space; empty: no card this time
 
@@ -1287,11 +1287,11 @@ func _grave_end_label() -> String:
 
 
 func _grave_card_size(with_line: bool) -> Vector2:
-	var w := 6 + GRAVE_STRIP_W + 3 + Ui.text_width(_grave_end_label(), 5) + 6
+	var w := 6 + GRAVE_STRIP_W + 4 + Ui.text_width(_grave_end_label(), 5) + 6
 	var gl := _grave_line()
 	if with_line and gl != "":
 		w += 4 + Ui.text_width(gl, GRAVE_LINE_SIZE) + 4
-	return Vector2(w, 17)
+	return Vector2(w, 19)
 
 
 ## A band along the top first (the strip, then the line on the same row),
@@ -1349,50 +1349,47 @@ static func grave_x(metres: int, end: int, x0: float, x1: float) -> float:
 	return x0 + (x1 - x0) * clampf(float(metres) / maxf(end, 1), 0, 1)
 
 
-## Where each mark goes: [x, row]. A mark that would cover an earlier one
-## steps up a row (two rows, then it overlaps).
-func grave_slots(x0: float, x1: float) -> Array:
-	var end := Graves.strip_end(graves)
-	var placed: Array = []
-	for i in graves.size():
-		var gx := grave_x(graves[i][0], end, x0, x1)
-		var row := 0
-		while row < 1 and placed.any(func(p): return p[1] == row and absf(p[0] - gx) < GRAVE_ICON * 0.7):
-			row += 1
-		placed.append([gx, row])
-	return placed
-
-
 func _draw_grave_card(ci: CanvasItem, a: float) -> void:
 	if not grave_card_rect.has_area() or a <= 0.0:
 		return
 	var r := grave_card_rect
 	Ui.panel(ci, r, Color(Ui.PAPER, a), 5, 1, 1)
-	var x0 := r.position.x + 7
+	var x0 := r.position.x + 6
 	var x1 := x0 + GRAVE_STRIP_W
-	var y := r.position.y + 13.5  # the strip's line; marks stand on it
+	var y := r.position.y + 15.5  # the strip's line; marks stand on it
 	ci.draw_line(Vector2(x0, y), Vector2(x1, y), Color(Ui.INK, a * 0.8), 1.0)
 	for e in [x0, x1]:
 		ci.draw_line(Vector2(e, y - 2), Vector2(e, y + 2), Color(Ui.INK, a * 0.8), 1.0)
-	Ui.text(ci, _grave_end_label(), Vector2(x1 + 3, y - 3.2), 5, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
-	var slots := grave_slots(x0, x1)
+	Ui.text(ci, _grave_end_label(), Vector2(x1 + 4, y - 3.2), 5, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
+	# One sprite per cell (the killer that ended most runs there) with a count;
+	# a second killer in the same cell peeks out small behind it. The cell
+	# with this run shows its killer on a gold disc.
+	var n := int(GRAVE_STRIP_W / GRAVE_ICON)
+	var cells := Graves.bins(graves, Graves.strip_end(graves), n)
 	var last := graves.size() - 1
-	var row_h := 3.0
-	for i in last:
-		var gx: float = slots[i][0]
-		var ir := Rect2(gx - GRAVE_ICON / 2, y - GRAVE_ICON - slots[i][1] * row_h, GRAVE_ICON, GRAVE_ICON)
-		ci.draw_line(Vector2(gx, y - 1), Vector2(gx, y + 1.5), Color(Ui.INK, a * 0.6), 1.0)
-		_grave_icon(ci, graves[i][1], ir, a * lerpf(0.6, 0.95, float(i) / maxf(last, 1)))
-	# This run last, on top: on a gold disc, with a tick on the line.
-	var lx: float = slots[last][0]
-	var ls := GRAVE_ICON + 1.0
-	var lr := Rect2(lx - ls / 2, y - ls - 0.5, ls, ls)
-	ci.draw_circle(lr.get_center(), ls * 0.55 + 0.8, Color(Ui.INK, a))
-	ci.draw_circle(lr.get_center(), ls * 0.55, Color(Ui.GOLD, a))
-	ci.draw_line(Vector2(lx, y - 1), Vector2(lx, y + 2.2), Color(Ui.INK, a), 1.4)
-	_grave_icon(ci, graves[last][1], lr, a)
+	var lc := clampi(int(floor(float(graves[last][0]) / Graves.strip_end(graves) * n)), 0, n - 1)
+	for c in n:
+		var kinds: Array = cells[c]
+		if kinds.is_empty():
+			continue
+		if c == lc:  # this run's killer first
+			kinds = kinds.duplicate()
+			kinds.sort_custom(func(p, q): return p[0] == graves[last][1] and q[0] != graves[last][1])
+		var cx := x0 + (c + 0.5) * GRAVE_ICON
+		var ir := Rect2(cx - GRAVE_ICON / 2, y - GRAVE_ICON - 0.5, GRAVE_ICON, GRAVE_ICON)
+		ci.draw_line(Vector2(cx, y - 1), Vector2(cx, y + 1.5), Color(Ui.INK, a * 0.6), 1.0)
+		if c == lc:
+			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.55 + 0.8, Color(Ui.INK, a))
+			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.55, Color(Ui.GOLD, a))
+		if kinds.size() > 1:
+			_grave_icon(ci, kinds[1][0], Rect2(ir.end.x - 3.5, ir.end.y - 6.5, 6, 6), a * 0.85)
+		_grave_icon(ci, kinds[0][0], ir, a)
+		if kinds[0][1] > 1:
+			var bc := ir.position + Vector2(GRAVE_ICON - 1.5, 2.0)
+			ci.draw_circle(bc, 3.0, Color(Ui.INK, a))
+			Ui.text(ci, str(kinds[0][1]), bc + Vector2(0, -2.3), 4.6, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
 	var gl := _grave_line()
-	var lx0 := x1 + 3 + Ui.text_width(_grave_end_label(), 5) + 6
+	var lx0 := x1 + 4 + Ui.text_width(_grave_end_label(), 5) + 6
 	if gl != "" and r.end.x - lx0 >= Ui.text_width(gl, GRAVE_LINE_SIZE):
 		ci.draw_line(Vector2(lx0 - 3, r.position.y + 3), Vector2(lx0 - 3, r.end.y - 3), Color(Ui.INK, a * 0.25), 1.0)
 		Ui.text(ci, gl, Vector2(lx0 + 1, r.position.y + 5), GRAVE_LINE_SIZE, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))

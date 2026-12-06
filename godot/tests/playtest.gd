@@ -614,7 +614,7 @@ func _fit_check() -> void:
 		if Ui.text_width(tx.call("TAP TO START"), 9.0 * 1.04) + 19 > main.WIDTH - 16: bad.append([loc, "TAP TO START"])
 		if Ui.text_width(tx.call("PAUSED"), 9) > 96: bad.append([loc, "PAUSED"])
 		for k in Graves.KINDS:  # the grave band (strip + line on one row) fits the frame
-			var bw: float = 6 + main.GRAVE_STRIP_W + 3 + Ui.text_width("1000 m", 5) + 6 + 8 + Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], main.GRAVE_LINE_SIZE)
+			var bw: float = 6 + main.GRAVE_STRIP_W + 4 + Ui.text_width("1000 m", 5) + 6 + 8 + Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], main.GRAVE_LINE_SIZE)
 			if bw > main.WIDTH - 8: bad.append([loc, Graves.LINES[k]])
 	TranslationServer.set_locale(shot_locale)
 	print("     widest killer pill per locale: ", widest)

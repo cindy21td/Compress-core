@@ -108,3 +108,29 @@ static func strip_end(runs: Array) -> int:
 		m = maxi(m, r[0])
 	var step := 50 if m <= 300 else (100 if m <= 1000 else 250)
 	return maxi(step, int(ceil((m + 1) / float(step))) * step)
+
+
+## The strip cut into n equal cells from 0 to `end` metres: per cell, the
+## killers of the runs that ended there as [kind, count], most first (a tie
+## goes to the more recent). Marks that would pile up are drawn as one sprite
+## with a count instead.
+static func bins(runs: Array, end: int, n: int) -> Array:
+	var out := []
+	for i in n:
+		out.append([])
+	var last_seen := {}
+	for j in runs.size():
+		var m: int = runs[j][0]
+		var c := clampi(int(floor(float(m) / maxf(end, 1) * n)), 0, n - 1)
+		var k: String = runs[j][1]
+		var found := false
+		for e in out[c]:
+			if e[0] == k:
+				e[1] += 1
+				found = true
+		if not found:
+			out[c].append([k, 1])
+		last_seen["%d/%s" % [c, k]] = j
+	for c in n:
+		out[c].sort_custom(func(a, b): return a[1] > b[1] or (a[1] == b[1] and last_seen["%d/%s" % [c, a[0]]] > last_seen["%d/%s" % [c, b[0]]]))
+	return out
