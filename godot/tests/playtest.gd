@@ -250,6 +250,18 @@ func _run() -> void:
 		if k != "pill" and kc_r.has_area() and (gor[k] as Rect2).intersects(kc_r):
 			covered.append(k)
 	_check(covered.is_empty(), "the killer stays in view on the score screen %s" % str(covered))
+	# 1.3 grave marks: this run is recorded with its killer, the card shows it.
+	var gv: Array = Assets.get_graves()
+	_check(gv.size() >= 1 and gv[-1][0] == w.get_distance() and gv[-1][1] == Graves.kind_of(w.killer),
+		"this run's end is recorded as a grave (%s)" % str(gv.back() if gv.size() else []))
+	if gv.size() >= 2:
+		_check(gor.has("graves"), "the grave card has a place on the score screen")
+	if gor.has("graves"):
+		var gbad := []
+		for k in ["replay", "menu", "chips", "total", "pill"]:
+			if gor.has(k) and (gor.graves as Rect2).intersects(gor[k]):
+				gbad.append(k)
+		_check(gbad.is_empty(), "the grave card covers nothing %s" % str(gbad))
 	# An airborne killer where the buttons usually go: the buttons move.
 	var saved_k: Rect2 = main.killer_rect
 	for spot in [main.REPLAY_AT + Vector2(20, 2), main.MENU_AT + Vector2(30, 4), Vector2(150, 58), Vector2(110, 70)]:
@@ -258,9 +270,13 @@ func _run() -> void:
 		var kr2: Rect2 = main.killer_clear_rect()
 		var hit := []
 		var g2: Dictionary = main.game_over_rects()
-		for k in ["replay", "menu", "chips"]:
-			if (g2[k] as Rect2).intersects(kr2):
+		for k in ["replay", "menu", "chips", "graves"]:
+			if g2.has(k) and (g2[k] as Rect2).intersects(kr2):
 				hit.append(k)
+		if g2.has("graves"):
+			for k in ["replay", "menu", "chips", "total"]:
+				if (g2.graves as Rect2).intersects(g2[k]):
+					hit.append("graves over " + k)
 		for k in ["replay", "menu"]:
 			if (g2[k] as Rect2).intersects(g2.total):
 				hit.append(k + " over the total")
@@ -577,6 +593,7 @@ func _fit_check() -> void:
 	var banners := ["STAGE %d", "RUSH", "THE DEVOURER", "DEVOURER DOWN +%d", "SHIELD", "SLOW-MO", "DOUBLE POINTS", "SOUL MAGNET"]
 	var bad := []
 	var widest := {}
+	var band_w := {}
 	for loc in cols:
 		TranslationServer.set_locale(loc)
 		var tx := func(k: String) -> String: return String(TranslationServer.translate(k))
@@ -597,6 +614,17 @@ func _fit_check() -> void:
 			if Ui.text_width(tx.call(b.label), h * 0.42) + h * 0.6 > b.rect.size.x - 4: bad.append([loc, b.label])
 		if Ui.text_width(tx.call("TAP TO START"), 9.0 * 1.04) + 19 > main.WIDTH - 16: bad.append([loc, "TAP TO START"])
 		if Ui.text_width(tx.call("PAUSED"), 9) > 96: bad.append([loc, "PAUSED"])
+		for k in Graves.KINDS:  # each grave line fits the band's fixed text column
+			if Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], main.GRAVE_LINE_SIZE) > main._grave_text_width(): bad.append([loc, Graves.LINES[k]])
+		if 7 + Ui.text_width(tx.call(main.GRAVE_CAPTION) % 10, main.GRAVE_CAP_SIZE) > main._grave_text_width(): bad.append([loc, main.GRAVE_CAPTION])
+		_check(loc == "en" or tx.call(main.GRAVE_CAPTION) != main.GRAVE_CAPTION, "grave caption translated for %s" % loc)
+		main._grave_text_w = -1.0  # measured again under this locale: must come out the same
+		band_w[loc] = main._grave_card_size(true).x
+	# The grave band (strip, end label, caption + line) is one width in every
+	# language, and fits the narrowest phone this ships to (16:9, no insets).
+	var bw: float = main._grave_card_size(true).x
+	_check(band_w.values().all(func(v): return is_equal_approx(v, bw)), "the grave band is one width in every language %s" % str(band_w))
+	_check(bw <= main.HEIGHT * 16.0 / 9.0 - 8, "the grave band (%.1f) fits a 16:9 phone (%.1f)" % [bw, main.HEIGHT * 16.0 / 9.0 - 8])
 	TranslationServer.set_locale(shot_locale)
 	print("     widest killer pill per locale: ", widest)
 	_check(bad.is_empty(), "every string fits at every locale %s" % str(bad))

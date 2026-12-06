@@ -68,6 +68,7 @@ var killer_name := ""  # and named under the mark ("Hit by a knight")
 var orb_mark := 0.0   # seconds the first power-up orb has been marked
 var boss_mark := 0.0  # seconds the first Devourer has been marked
 var flinch_time := 99.0  # since the first miss: the hero shudders back
+var graves: Array = []  # 1.3: the last run ends [[metres, killer]], this run last
 
 # Full-screen fade (white flash on death, fade from black on entering the game)
 var transition_color := Color.BLACK
@@ -342,6 +343,8 @@ func _on_death() -> void:
 				for p in (k as Wizard).projectiles:
 					if p.collides(world.hero):
 						killer_hint = "Jump the fire"
+	graves = Graves.record(Assets.get_graves(), world.get_distance(), Graves.kind_of(k))
+	Assets.set_graves(graves)
 	_layout_game_over()
 	fx.death(world.hero.body_center)
 	game_over_time = 0.0
@@ -1042,6 +1045,8 @@ func game_over_rects() -> Dictionary:
 	out.total = Rect2(WIDTH / 2 - tw / 2, 22, tw, 30)
 	var cw := _chips_width()
 	out.chips = Rect2(WIDTH / 2 - cw / 2 + chips_dx, chips_y, cw, 15)
+	if grave_card_rect.has_area():
+		out.graves = grave_card_rect
 	if killer_name != "":
 		var label := String(TranslationServer.translate(killer_name))
 		var hint := String(TranslationServer.translate(killer_hint)) if killer_hint != "" else ""
@@ -1058,12 +1063,22 @@ func _layout_game_over() -> void:
 	chips_dx = 0.0
 	var k := killer_clear_rect()
 	if not k.has_area():
+		chips_y = 54.0
+		var cw0 := _chips_width()
+		var tw1 := Ui.text_width(str(world.total_score), 24)
+		_place_grave_card([Rect2(WIDTH / 2 - tw1 / 2 - 22, 22, tw1 + 44, 30), replay_button.rect, menu_button.rect,
+			Rect2(WIDTH / 2 - cw0 / 2, chips_y, cw0, 15)], Rect2())
 		return
 	var h := world.hero
 	var hero_r := Rect2(h.position - Vector2(ui_view.position.x, 0), Vector2(h.width, h.height))
 	var lo := 4.0 - pad
 	var hi := WIDTH + pad - 4
 	var pill: Rect2 = game_over_rects().get("pill", Rect2())
+	# The grave card first (it has the fewest places that fit), then the
+	# buttons and chips around it.
+	var twg := Ui.text_width(str(world.total_score), 24)
+	var stamp := 22.0 if world.state == GameWorld.State.HIGHSCORE else 0.0
+	_place_grave_card([k, Rect2(WIDTH / 2 - twg / 2 - stamp, 22, twg + 2 * stamp, 30), pill], hero_r)
 	var done := false
 	for y in [80.0, 104.0, 58.0]:
 		for dx in [0.0, -22.0, 22.0, -44.0, 44.0, -66.0, 66.0, -90.0, 90.0]:
@@ -1073,7 +1088,8 @@ func _layout_game_over() -> void:
 				continue
 			var ok := true
 			for r in [a, b]:
-				if r.intersects(k) or r.intersects(hero_r) or (pill.has_area() and r.intersects(pill)):
+				if r.intersects(k) or r.intersects(hero_r) or (pill.has_area() and r.intersects(pill)) \
+						or r.intersects(grave_card_rect):
 					ok = false
 			if ok:
 				replay_button.rect.position = a.position
@@ -1086,7 +1102,7 @@ func _layout_game_over() -> void:
 	var total0 := Rect2(WIDTH / 2 - tw0 / 2 - 22, 18, tw0 + 44, 34)  # the total and its HIGH SCORE stamp
 	# Any free pair on a fine grid, nearest the usual places first. The killer,
 	# its pill and the total always stay clear; the hero's body only if it can.
-	for blocked: Array in [[k, hero_r, pill, total0], [k, pill, total0]]:
+	for blocked: Array in [[k, hero_r, pill, total0, grave_card_rect], [k, pill, total0, grave_card_rect]]:
 		if done:
 			break
 		var size := replay_button.rect.size
@@ -1128,6 +1144,7 @@ func _layout_game_over() -> void:
 			for dx in [0.0, -50.0, 50.0, -75.0, 75.0]:
 				var c := Rect2(WIDTH / 2 - cw / 2 + dx, y, cw, 15)
 				if c.position.x >= lo and c.end.x <= hi and not c.intersects(k) and not c.intersects(total_r) \
+						and not c.intersects(grave_card_rect) \
 						and not c.intersects(replay_button.rect) and not c.intersects(menu_button.rect) \
 						and not (mind_hero and c.intersects(hero_r)):
 					chips_dx = dx
@@ -1138,6 +1155,25 @@ func _layout_game_over() -> void:
 				break
 		if found:
 			break
+	var chips_r := Rect2(WIDTH / 2 - cw / 2 + chips_dx, chips_y, cw, 15)
+	if not found:  # any free place on a fine grid, nearest the usual one
+		var best := INF
+		var y := 2.0
+		while y + 15 <= HEIGHT - 4 - safe_b:
+			var x := lo
+			while x + cw <= hi:
+				var c := Rect2(x, y, cw, 15)
+				if not c.intersects(k) and not c.intersects(total_r) and not c.intersects(replay_button.rect) \
+						and not c.intersects(grave_card_rect) \
+						and not c.intersects(menu_button.rect) and not (pill.has_area() and c.intersects(pill)):
+					var d := Vector2(x - (WIDTH / 2 - cw / 2), y - 54).length()
+					if d < best:
+						best = d
+						chips_r = c
+				x += 4.0
+			y += 2.0
+		chips_dx = chips_r.position.x - (WIDTH / 2 - cw / 2)
+		chips_y = chips_r.position.y
 
 
 func _draw_game_over(ci: CanvasItem) -> void:
@@ -1168,6 +1204,7 @@ func _draw_game_over(ci: CanvasItem) -> void:
 			Ui.panel(ci, r, chips[i][1], 7, 1, 1)
 			Ui.text(ci, chips[i][0], Vector2(r.get_center().x, r.position.y + 3.0), 7.5, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
 			x += widths[i] + 4
+		_draw_grave_card(ci, clampf((t - 0.5) / 0.3, 0, 1))
 
 	# "High score!" stamp slams onto the number.
 	if world.state == GameWorld.State.HIGHSCORE and t > 1.1:
@@ -1222,3 +1259,197 @@ func _draw_pause(ci: CanvasItem) -> void:
 	Ui.text(ci, String(TranslationServer.translate("PAUSED")), Vector2(102, 20), 9, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
 	for b in [resume_button, restart_button, pause_menu_button]:
 		b.draw(ci)
+
+
+# --- Grave marks (1.3) -------------------------------------------------------
+# A card with the last ten run ends on a distance strip: each mark is the thing
+# that ended that run, standing where it happened (0 m at the left tick, the
+# strip's end labelled under its tick); this run is the mark on a gold disc.
+# Beside it, a headstone and "Last 10" caption over one line that names the
+# killer that got the player most often (Graves.line).
+# The card is placed like the buttons: never over the killer, its pill, the
+# total, a button or the chips; skipped when nothing fits.
+# Its width is the same in every language and state (sized for the widest
+# caption and line of all eight), so the layout never jumps.
+const GRAVE_ICON := 15.0  # a fifth of a 75 px sheet cell: an exact ratio, no odd resampling
+const GRAVE_CELLS := 6
+const GRAVE_STRIP_W := GRAVE_ICON * GRAVE_CELLS
+const GRAVE_H := 19.0
+const GRAVE_LINE_SIZE := 5.5
+const GRAVE_CAP_SIZE := 4.6
+const GRAVE_END_SIZE := 5.0
+const GRAVE_LOCALES := ["en", "es", "pt_BR", "fr", "de", "ja", "ko", "zh_Hans"]
+const GRAVE_CAPTION := "Last %d"
+var grave_card_rect := Rect2()  # UI space; empty: no card this time
+var _grave_text_w := -1.0  # widest caption/line of every language, measured once
+
+
+func _grave_line() -> String:
+	return Graves.line(graves)
+
+
+func _grave_caption() -> String:
+	return String(TranslationServer.translate(GRAVE_CAPTION)) % graves.size()
+
+
+func _has_strip() -> bool:
+	return graves.size() >= 2
+
+
+func _grave_end_label() -> String:
+	return "%d m" % Graves.strip_end(graves)
+
+
+## Room right of the strip for its end label, sized for the widest it can be.
+func _grave_end_slot() -> float:
+	return maxf(Ui.text_width("8888 m", GRAVE_END_SIZE), Ui.text_width(_grave_end_label(), GRAVE_END_SIZE))
+
+
+## The text column's width: the widest caption (with its headstone) or line in
+## any of the eight languages, with the widest numbers.
+func _grave_text_width() -> float:
+	if _grave_text_w >= 0.0:
+		return _grave_text_w
+	var w := 0.0
+	for loc in GRAVE_LOCALES:
+		var t: Translation = TranslationServer.get_translation_object(loc)
+		var tx := func(k: String) -> String:
+			var m := String(t.get_message(k)) if t != null else ""
+			return m if m != "" else k
+		w = maxf(w, 7 + Ui.text_width(tx.call(GRAVE_CAPTION) % 10, GRAVE_CAP_SIZE))
+		for k in Graves.KINDS:
+			w = maxf(w, Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], GRAVE_LINE_SIZE))
+	_grave_text_w = ceilf(w)
+	return _grave_text_w
+
+
+## x where the strip section ends (its end label included), from the card's left.
+func _grave_strip_section() -> float:
+	return 6 + GRAVE_STRIP_W + 3 + _grave_end_slot() + 5
+
+
+func _grave_card_size(with_line: bool) -> Vector2:
+	var w := _grave_strip_section()
+	if with_line:
+		w += 5 + _grave_text_width() + 6
+	return Vector2(w, GRAVE_H)
+
+
+## A band along the top first (the strip, then the line on the same row),
+## else the nearest free place to it; the hero's body is avoided where it can be.
+func _place_grave_card(blocked: Array, hero_r: Rect2) -> void:
+	grave_card_rect = Rect2()
+	if not _has_strip():
+		return
+	var lo := 4.0 - pad
+	var hi := WIDTH + pad - 4
+	for with_line in [true, false]:
+		var size := _grave_card_size(with_line)
+		var home := Vector2(WIDTH / 2 - size.x / 2, 2)
+		for mind_hero in [true, false]:
+			var best := INF
+			var y := 2.0
+			while y + size.y <= HEIGHT - 3 - safe_b:
+				var x := lo
+				while x + size.x <= hi:
+					var r := Rect2(Vector2(x, y), size)
+					var ok: bool = not (mind_hero and hero_r.has_area() and r.intersects(hero_r))
+					if ok:
+						for o: Rect2 in blocked:
+							if o.has_area() and r.intersects(o.grow(1)):
+								ok = false
+								break
+					if ok:
+						var d := Vector2(x, y).distance_to(home)
+						if d < best:
+							best = d
+							grave_card_rect = r
+					x += 2.0
+				y += 2.0
+			if grave_card_rect.has_area():
+				return
+
+
+## The killer's own sprite, small, for a grave mark.
+func _grave_icon(ci: CanvasItem, kind: String, r: Rect2, a: float) -> void:
+	var m := Color(1, 1, 1, a)
+	match kind:
+		Graves.WIZARD: _region(ci, Assets.wizard_anim.key_frame(0), r, m)
+		Graves.KNIGHT: _region(ci, Assets.knight_anim.key_frame(0), r, m)
+		Graves.GHOST: _region(ci, Assets.summoner_anim.key_frame(0), r, m)
+		Graves.PIG: ci.draw_texture_rect_region(Assets.pig_texture, r, Assets.pig_anim.key_frame(0), m)
+		Graves.DEVOURER: ci.draw_texture_rect_region(Assets.boss_texture, Rect2(r.position + Vector2(0, r.size.y * 0.235), Vector2(r.size.x, r.size.x * 240.0 / 314.0)), Assets.boss_anim.key_frame(0), m)  # kept inside its cell
+		_:  # unknown: a plain headstone
+			var s := Rect2(r.get_center() - Vector2(2.5, 0), Vector2(5, 6))
+			Ui._round_rect(ci, s.grow(0.6), 2.4, Color(Ui.INK, a))
+			Ui._round_rect(ci, s, 2.0, Color(0.75, 0.74, 0.7, a))
+
+
+## x of a run's mark on a strip from x0 to x1 that ends at `end` metres.
+static func grave_x(metres: int, end: int, x0: float, x1: float) -> float:
+	return x0 + (x1 - x0) * clampf(float(metres) / maxf(end, 1), 0, 1)
+
+
+## A small headstone, `h` tall, its foot centred at `foot`.
+func _headstone(ci: CanvasItem, foot: Vector2, h: float, a: float) -> void:
+	var w := h * 0.78
+	var s := Rect2(foot - Vector2(w / 2, h), Vector2(w, h))
+	Ui._round_rect(ci, s.grow(0.6), w * 0.45, Color(Ui.INK, a))
+	Ui._round_rect(ci, s, w * 0.4, Color(0.75, 0.74, 0.7, a))
+	ci.draw_line(Vector2(foot.x, s.position.y + h * 0.25), Vector2(foot.x, s.position.y + h * 0.7), Color(Ui.INK, a * 0.7), 0.6)
+	ci.draw_line(Vector2(foot.x - w * 0.22, s.position.y + h * 0.4), Vector2(foot.x + w * 0.22, s.position.y + h * 0.4), Color(Ui.INK, a * 0.7), 0.6)
+
+
+func _draw_grave_card(ci: CanvasItem, a: float) -> void:
+	if not grave_card_rect.has_area() or a <= 0.0:
+		return
+	var r := grave_card_rect
+	Ui.panel(ci, r, Color(Ui.PAPER, a), 5, 1, 1)
+	var x0 := r.position.x + 6
+	var x1 := x0 + GRAVE_STRIP_W
+	var y := r.position.y + 16.8  # the strip's line; marks stand on it
+	ci.draw_line(Vector2(x0, y), Vector2(x1, y), Color(Ui.INK, a * 0.8), 1.0)
+	for e in [x0, x1]:
+		ci.draw_line(Vector2(e, y - 2), Vector2(e, y + 1.5), Color(Ui.INK, a * 0.8), 1.0)
+	# The end label in its own slot right of the end tick, on the strip's line.
+	Ui.text(ci, _grave_end_label(), Vector2(x1 + 3, y - 5.2), GRAVE_END_SIZE, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
+	# One sprite per cell (the killer that ended most runs there) with a count;
+	# a second killer in the same cell peeks out small behind it. The cell
+	# with this run shows its killer on a gold disc.
+	var n := GRAVE_CELLS
+	var cells := Graves.bins(graves, Graves.strip_end(graves), n)
+	var last := graves.size() - 1
+	var lc := clampi(int(floor(float(graves[last][0]) / Graves.strip_end(graves) * n)), 0, n - 1)
+	var badges := []  # drawn after every sprite, so no neighbour covers one
+	for c in n:
+		var kinds: Array = cells[c]
+		if kinds.is_empty():
+			continue
+		if c == lc:  # this run's killer first
+			kinds = kinds.duplicate()
+			kinds.sort_custom(func(p, q): return p[0] == graves[last][1] and q[0] != graves[last][1])
+		var cx := x0 + (c + 0.5) * GRAVE_ICON
+		var ir := Rect2(cx - GRAVE_ICON / 2, y - GRAVE_ICON - 0.5, GRAVE_ICON, GRAVE_ICON)
+		ci.draw_line(Vector2(cx, y - 1), Vector2(cx, y + 1.5), Color(Ui.INK, a * 0.6), 1.0)
+		if c == lc:
+			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.5 + 0.8, Color(Ui.INK, a))
+			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.5, Color(Ui.GOLD, a))
+		if kinds.size() > 1 and c != lc:  # never tucked under this run's disc
+			_grave_icon(ci, kinds[1][0], Rect2(ir.end.x - 7.0, ir.end.y - 9.0, 9.0, 9.0), a * 0.9)
+		_grave_icon(ci, kinds[0][0], ir, a)
+		if kinds[0][1] > 1:
+			badges.append([ir.position + Vector2(GRAVE_ICON - 3.6, 3.6), kinds[0][1]])
+	for b in badges:
+		ci.draw_circle(b[0], 4.4, Color(Color.WHITE, a))
+		ci.draw_circle(b[0], 3.7, Color(Ui.INK, a))
+		Ui.text(ci, str(b[1]), b[0] + Vector2(0, -2.9), 6.0, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
+	# The text column: a headstone and "Last 10" over the top killer's line.
+	var lx0 := r.position.x + _grave_strip_section() + 5
+	if r.end.x - lx0 < _grave_text_width():
+		return
+	ci.draw_line(Vector2(lx0 - 5, r.position.y + 3), Vector2(lx0 - 5, r.end.y - 3), Color(Ui.INK, a * 0.25), 1.0)
+	_headstone(ci, Vector2(lx0 + 2.5, r.position.y + 7.6), 5.4, a)
+	Ui.text(ci, _grave_caption(), Vector2(lx0 + 7, r.position.y + 2.2), GRAVE_CAP_SIZE, Color(Ui.INK, a * 0.85), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
+	var gl := _grave_line()
+	if gl != "":
+		Ui.text(ci, gl, Vector2(lx0, r.position.y + 9.6), GRAVE_LINE_SIZE, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))

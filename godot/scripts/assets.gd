@@ -214,3 +214,13 @@ func get_pref(key: String) -> int:
 func set_pref(key: String, value: int) -> void:
 	_prefs.set_value("scores", key, value)
 	_prefs.save(PREFS_PATH)
+
+
+## Grave marks: the last run ends, [[metres, killer], ...], newest last.
+func get_graves() -> Array:
+	return Graves.clean(_prefs.get_value("graves", "runs", []))
+
+
+func set_graves(runs: Array) -> void:
+	_prefs.set_value("graves", "runs", runs)
+	_prefs.save(PREFS_PATH)

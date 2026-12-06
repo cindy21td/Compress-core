@@ -30,7 +30,7 @@ for key in UISupportedInterfaceOrientations "UISupportedInterfaceOrientations~ip
 done
 get "$PLIST" UISupportedInterfaceOrientations | grep -q LandscapeLeft || bad "LandscapeLeft missing"
 get "$PLIST" UISupportedInterfaceOrientations | grep -q LandscapeRight || bad "LandscapeRight missing"
-[ "$(get "$PLIST" CFBundleShortVersionString)" = "1.2" ] || bad "CFBundleShortVersionString is not 1.2"
+[ "$(get "$PLIST" CFBundleShortVersionString)" = "1.3" ] || bad "CFBundleShortVersionString is not 1.3"
 
 # Localisation folders must use Apple's language IDs (zh-Hans, pt-BR), not
 # Godot's locale codes, or the App Store doesn't list those languages.
