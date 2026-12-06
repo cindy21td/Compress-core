@@ -68,6 +68,7 @@ var killer_name := ""  # and named under the mark ("Hit by a knight")
 var orb_mark := 0.0   # seconds the first power-up orb has been marked
 var boss_mark := 0.0  # seconds the first Devourer has been marked
 var flinch_time := 99.0  # since the first miss: the hero shudders back
+var graves: Array = []  # 1.3: the last run ends [[metres, killer]], this run last
 
 # Full-screen fade (white flash on death, fade from black on entering the game)
 var transition_color := Color.BLACK
@@ -342,6 +343,8 @@ func _on_death() -> void:
 				for p in (k as Wizard).projectiles:
 					if p.collides(world.hero):
 						killer_hint = "Jump the fire"
+	graves = Graves.record(Assets.get_graves(), world.get_distance(), Graves.kind_of(k))
+	Assets.set_graves(graves)
 	_layout_game_over()
 	fx.death(world.hero.body_center)
 	game_over_time = 0.0
@@ -1018,7 +1021,7 @@ var chips_y := 54.0
 
 
 func _chips_width() -> float:
-	var w := Ui.text_width("%d m" % world.get_distance(), 7.5) + 14.0
+	var w := _metres_chip_w()
 	if world.best_combo >= 2:
 		w += 4 + Ui.text_width(String(TranslationServer.translate("Combo")) + " x%d" % mini(world.best_combo, GameWorld.MAX_COMBO_MULTIPLIER), 7.5) + 14.0
 	return w
@@ -1040,8 +1043,10 @@ func game_over_rects() -> Dictionary:
 	var out := {"replay": replay_button.rect, "menu": menu_button.rect}
 	var tw := Ui.text_width(str(world.total_score), 24)
 	out.total = Rect2(WIDTH / 2 - tw / 2, 22, tw, 30)
-	var cw := _chips_width()
-	out.chips = Rect2(WIDTH / 2 - cw / 2 + chips_dx, chips_y, cw, 15)
+	var cw := _chips_block_w()
+	out.chips = Rect2(WIDTH / 2 - cw / 2 + chips_dx, chips_y, cw, _chips_h())
+	if grave_line_rect.has_area():
+		out.grave_line = grave_line_rect
 	if killer_name != "":
 		var label := String(TranslationServer.translate(killer_name))
 		var hint := String(TranslationServer.translate(killer_hint)) if killer_hint != "" else ""
@@ -1058,6 +1063,11 @@ func _layout_game_over() -> void:
 	chips_dx = 0.0
 	var k := killer_clear_rect()
 	if not k.has_area():
+		chips_y = 54.0
+		var cw0 := _chips_block_w()
+		var tw1 := Ui.text_width(str(world.total_score), 24)
+		_place_grave_line([Rect2(WIDTH / 2 - tw1 / 2 - 22, 18, tw1 + 44, 34), replay_button.rect, menu_button.rect,
+			Rect2(WIDTH / 2 - cw0 / 2, chips_y, cw0, 15), Rect2()])
 		return
 	var h := world.hero
 	var hero_r := Rect2(h.position - Vector2(ui_view.position.x, 0), Vector2(h.width, h.height))
@@ -1118,7 +1128,7 @@ func _layout_game_over() -> void:
 					done = true
 				break  # the nearest free menu place for this replay place
 	chips_y = 54.0
-	var cw := _chips_width()
+	var cw := _chips_block_w()
 	var tw := Ui.text_width(str(world.total_score), 24)
 	var total_r := Rect2(WIDTH / 2 - tw / 2, 22, tw, 30)
 	chips_dx = 0.0
@@ -1126,7 +1136,7 @@ func _layout_game_over() -> void:
 	for mind_hero in [true, false]:  # the killer matters more than the hero's body
 		for y in [54.0, 70.0, 36.0, 4.0]:
 			for dx in [0.0, -50.0, 50.0, -75.0, 75.0]:
-				var c := Rect2(WIDTH / 2 - cw / 2 + dx, y, cw, 15)
+				var c := Rect2(WIDTH / 2 - cw / 2 + dx, y, cw, _chips_h())
 				if c.position.x >= lo and c.end.x <= hi and not c.intersects(k) and not c.intersects(total_r) \
 						and not c.intersects(replay_button.rect) and not c.intersects(menu_button.rect) \
 						and not (mind_hero and c.intersects(hero_r)):
@@ -1138,6 +1148,66 @@ func _layout_game_over() -> void:
 				break
 		if found:
 			break
+	var chips_r := Rect2(WIDTH / 2 - cw / 2 + chips_dx, chips_y, cw, 15)
+	if not found:  # any free place on a fine grid, nearest the usual one
+		var best := INF
+		var y := 2.0
+		while y + 15 <= HEIGHT - 4 - safe_b:
+			var x := lo
+			while x + cw <= hi:
+				var c := Rect2(x, y, cw, 15)
+				if not c.intersects(k) and not c.intersects(total_r) and not c.intersects(replay_button.rect) \
+						and not c.intersects(menu_button.rect) and not (pill.has_area() and c.intersects(pill)):
+					var d := Vector2(x - (WIDTH / 2 - cw / 2), y - 54).length()
+					if d < best:
+						best = d
+						chips_r = c
+				x += 4.0
+			y += 2.0
+		chips_dx = chips_r.position.x - (WIDTH / 2 - cw / 2)
+		chips_y = chips_r.position.y
+	_place_grave_line([k, total0, replay_button.rect, menu_button.rect, chips_r, pill, hero_r])
+
+
+## The grave line goes under the chips, else over them, else the nearest free
+## place; it never covers the killer, the total, a button, the chips or the pill.
+func _place_grave_line(blocked: Array) -> void:
+	grave_line_rect = Rect2()
+	var gl := _grave_line()
+	if gl == "" or grave_style != 0:
+		return
+	var w := Ui.text_width(gl, 6) + 4
+	var h := 9.0
+	var lo := 4.0 - pad
+	var hi := WIDTH + pad - 4
+	var cx := WIDTH / 2 + chips_dx
+	var want: Array[Rect2] = [Rect2(cx - w / 2, chips_y + 16.5, w, h), Rect2(cx - w / 2, chips_y - 10, w, h)]
+	var y := 2.0
+	while y + h <= HEIGHT - 2 - safe_b:
+		var x := lo
+		while x + w <= hi:
+			want.append(Rect2(x, y, w, h))
+			x += 4.0
+		y += 2.0
+	var near := Vector2(cx, chips_y + 20)
+	var first_two := want.slice(0, 2)
+	var rest := want.slice(2)
+	rest.sort_custom(func(a, b): return a.get_center().distance_squared_to(near) < b.get_center().distance_squared_to(near))
+	for drop_hero in [false, true]:
+		for r: Rect2 in first_two + rest:
+			if r.position.x < lo or r.end.x > hi or r.position.y < 1:
+				continue
+			var ok := true
+			for i in blocked.size():
+				var o: Rect2 = blocked[i]
+				if drop_hero and i == blocked.size() - 1:
+					continue
+				if o.has_area() and r.intersects(o):
+					ok = false
+					break
+			if ok:
+				grave_line_rect = r
+				return
 
 
 func _draw_game_over(ci: CanvasItem) -> void:
@@ -1153,21 +1223,32 @@ func _draw_game_over(ci: CanvasItem) -> void:
 	Ui.text(ci, str(counted), Vector2(cx, 22 + drop * 0.3), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, Ui.INK, 0.16)
 	if t > 0.5:
 		# Numbers as chips, no sentence: metres, best combo, bosses beaten.
+		# The metres chip carries the grave strip: where the last runs ended.
 		var chips: Array = [["%d m" % world.get_distance(), Ui.PAPER]]
 		if world.best_combo >= 2:
 			chips.append([String(TranslationServer.translate("Combo")) + " x%d" % mini(world.best_combo, GameWorld.MAX_COMBO_MULTIPLIER), Ui.GOLD])
 		var widths: Array[float] = []
 		var total_w := 0.0
-		for c in chips:
-			var w := Ui.text_width(c[0], 7.5) + 14.0
+		for i in chips.size():
+			var w := _metres_chip_w() if i == 0 else Ui.text_width(chips[i][0], 7.5) + 14.0
 			widths.append(w)
 			total_w += w + 4
 		var x := cx - (total_w - 4) / 2 + chips_dx
+		var ga := clampf((t - 0.5) / 0.3, 0, 1)
 		for i in chips.size():
 			var r := Rect2(x, chips_y, widths[i], 15)
 			Ui.panel(ci, r, chips[i][1], 7, 1, 1)
-			Ui.text(ci, chips[i][0], Vector2(r.get_center().x, r.position.y + 3.0), 7.5, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
+			var strip := i == 0 and _has_strip() and grave_style == 0
+			var tx := r.end.x - 7 - Ui.text_width(chips[i][0], 7.5) / 2 if strip else r.get_center().x
+			Ui.text(ci, chips[i][0], Vector2(tx, r.position.y + 3.0), 7.5, Ui.INK, HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
+			if strip:
+				_draw_grave_strip(ci, r.position.x + 8, r.position.x + 4 + GRAVE_STRIP_W, r.position.y + 11.5, ga)
 			x += widths[i] + 4
+		var gl := _grave_line()
+		if grave_style == 0 and gl != "" and grave_line_rect.has_area():
+			Ui.text(ci, gl, Vector2(grave_line_rect.get_center().x, grave_line_rect.position.y + 0.5), 6, Color(Color.WHITE, ga), HORIZONTAL_ALIGNMENT_CENTER, Color(Ui.INK, ga), 0.3)
+		elif grave_style == 1:
+			_draw_grave_card(ci, ga)
 
 	# "High score!" stamp slams onto the number.
 	if world.state == GameWorld.State.HIGHSCORE and t > 1.1:
@@ -1222,3 +1303,100 @@ func _draw_pause(ci: CanvasItem) -> void:
 	Ui.text(ci, String(TranslationServer.translate("PAUSED")), Vector2(102, 20), 9, Ui.RED, HORIZONTAL_ALIGNMENT_CENTER)
 	for b in [resume_button, restart_button, pause_menu_button]:
 		b.draw(ci)
+
+
+# --- Grave marks (1.3) -------------------------------------------------------
+# The last ten run ends on a distance strip inside the metres chip: each one is
+# the thing that ended it, standing where it happened; this run's mark is the
+# gold-ringed one. One line under the chips names the killer that got the
+# player most often (Graves.line).
+const GRAVE_STRIP_W := 76.0
+const GRAVE_ICON := 8.0
+var grave_line_rect := Rect2()  # where the grave line goes (UI space); empty: no room
+var grave_style := 0  # design mock switch: 0 strip in the metres chip, 1 corner card
+
+
+func _grave_line() -> String:
+	return Graves.line(graves)
+
+
+func _has_strip() -> bool:
+	return graves.size() >= 2
+
+
+func _metres_chip_w() -> float:
+	var w := Ui.text_width("%d m" % world.get_distance(), 7.5) + 14.0
+	return w + (GRAVE_STRIP_W + 4 if _has_strip() and grave_style == 0 else 0.0)
+
+
+## Width of the chips block: the chips, or the grave line under them if wider.
+func _chips_block_w() -> float:
+	return _chips_width()
+
+
+## Height of the chips block: the chips, plus the grave line under them.
+func _chips_h() -> float:
+	return 15.0
+
+
+## The killer's own sprite, small, for a grave mark.
+func _grave_icon(ci: CanvasItem, kind: String, r: Rect2, a: float) -> void:
+	var m := Color(1, 1, 1, a)
+	match kind:
+		Graves.WIZARD: _region(ci, Assets.wizard_anim.key_frame(0), r, m)
+		Graves.KNIGHT: _region(ci, Assets.knight_anim.key_frame(0), r, m)
+		Graves.GHOST: _region(ci, Assets.summoner_anim.key_frame(0), r, m)
+		Graves.PIG: ci.draw_texture_rect_region(Assets.pig_texture, r, Assets.pig_anim.key_frame(0), m)
+		Graves.DEVOURER: ci.draw_texture_rect_region(Assets.boss_texture, Rect2(r.position + Vector2(-r.size.x * 0.3, r.size.y * 0.1), Vector2(r.size.x * 1.6, r.size.y * 0.9)), Assets.boss_anim.key_frame(0), m)
+		_:  # unknown: a plain headstone
+			var s := Rect2(r.get_center() - Vector2(2, 0), Vector2(4, 5))
+			Ui._round_rect(ci, s.grow(0.6), 2.0, Color(Ui.INK, a))
+			Ui._round_rect(ci, s, 1.6, Color(0.75, 0.74, 0.7, a))
+
+
+## x of a run's mark on a strip from x0 to x1 that ends at `end` metres.
+static func grave_x(metres: int, end: int, x0: float, x1: float) -> float:
+	return x0 + (x1 - x0) * clampf(float(metres) / maxf(end, 1), 0, 1)
+
+
+## The marks along a line at y from x0 to x1 (0 m at x0, the longest run near x1).
+## Older runs fainter; a mark that would cover another steps up half a row.
+func _draw_grave_strip(ci: CanvasItem, x0: float, x1: float, y: float, a: float) -> void:
+	var end := Graves.strip_end(graves)
+	ci.draw_line(Vector2(x0, y), Vector2(x1, y), Color(Ui.INK, a * 0.85), 1.0)
+	ci.draw_line(Vector2(x0, y - 2), Vector2(x0, y + 1), Color(Ui.INK, a * 0.85), 1.0)
+	var placed: Array = []
+	var last := graves.size() - 1
+	var order := range(graves.size())
+	for i in order:
+		var gx := grave_x(graves[i][0], end, x0, x1)
+		var row := 0
+		while row < 2 and placed.any(func(p): return p[1] == row and absf(p[0] - gx) < GRAVE_ICON * 0.6):
+			row += 1
+		placed.append([gx, row])
+		var s := GRAVE_ICON
+		var ir := Rect2(gx - s / 2, y - s - row * 3.0, s, s)
+		var ia := a if i == last else a * lerpf(0.5, 0.85, float(i) / maxf(last, 1))
+		if i != last:
+			_grave_icon(ci, graves[i][1], ir, ia)
+	# This run last, on top: larger, on a gold disc, with a gold tick on the line.
+	var lx := grave_x(graves[last][0], end, x0, x1)
+	var ls := GRAVE_ICON + 2.0
+	var lr := Rect2(lx - ls / 2, y - ls - 0.5, ls, ls)
+	ci.draw_circle(lr.get_center(), ls * 0.56 + 0.8, Color(Ui.INK, a))
+	ci.draw_circle(lr.get_center(), ls * 0.56, Color(Ui.GOLD, a))
+	ci.draw_line(Vector2(lx, y - 1), Vector2(lx, y + 2), Color(Ui.INK, a), 1.4)
+	_grave_icon(ci, graves[last][1], lr, a)
+
+
+## Mock B: a corner card (top leading) with the strip and the line.
+func _draw_grave_card(ci: CanvasItem, a: float) -> void:
+	if not _has_strip():
+		return
+	var line := _grave_line()
+	var w := maxf(GRAVE_STRIP_W + 10, Ui.text_width(line, 5.5) + 10)
+	var r := Rect2(4 - pad, 4, w, 26 if line != "" else 17)
+	Ui.panel(ci, r, Color(Ui.PAPER, a), 5, 1, 1)
+	_draw_grave_strip(ci, r.position.x + 5, r.position.x + 5 + GRAVE_STRIP_W, r.position.y + 13.5, a)
+	if line != "":
+		Ui.text(ci, line, Vector2(r.position.x + 5, r.position.y + 16.5), 5.5, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
