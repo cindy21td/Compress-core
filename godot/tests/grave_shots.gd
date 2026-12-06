@@ -36,14 +36,11 @@ func _ready() -> void:
 	print("died at %d m, graves %s, line '%s'" % [w.get_distance(), str(main.graves), main._grave_line()])
 	for loc in ["en", "de", "ja"]:
 		TranslationServer.set_locale(loc)
-		for style in [0, 1]:
-			main.grave_style = style
-			main._layout_game_over()
-			await _wait(0.1)
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(dir.path_join("grave_%s_%d.png" % [loc, style]))
+		main._layout_game_over()
+		await _wait(0.1)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir.path_join("grave_%s.png" % loc))
 	TranslationServer.set_locale("en")
-	main.grave_style = 0
 	get_tree().quit()
 
 

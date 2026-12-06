@@ -250,6 +250,18 @@ func _run() -> void:
 		if k != "pill" and kc_r.has_area() and (gor[k] as Rect2).intersects(kc_r):
 			covered.append(k)
 	_check(covered.is_empty(), "the killer stays in view on the score screen %s" % str(covered))
+	# 1.3 grave marks: this run is recorded with its killer, the card shows it.
+	var gv: Array = Assets.get_graves()
+	_check(gv.size() >= 1 and gv[-1][0] == w.get_distance() and gv[-1][1] == Graves.kind_of(w.killer),
+		"this run's end is recorded as a grave (%s)" % str(gv.back() if gv.size() else []))
+	if gv.size() >= 2:
+		_check(gor.has("graves"), "the grave card has a place on the score screen")
+	if gor.has("graves"):
+		var gbad := []
+		for k in ["replay", "menu", "chips", "total", "pill"]:
+			if gor.has(k) and (gor.graves as Rect2).intersects(gor[k]):
+				gbad.append(k)
+		_check(gbad.is_empty(), "the grave card covers nothing %s" % str(gbad))
 	# An airborne killer where the buttons usually go: the buttons move.
 	var saved_k: Rect2 = main.killer_rect
 	for spot in [main.REPLAY_AT + Vector2(20, 2), main.MENU_AT + Vector2(30, 4), Vector2(150, 58), Vector2(110, 70)]:
@@ -258,9 +270,13 @@ func _run() -> void:
 		var kr2: Rect2 = main.killer_clear_rect()
 		var hit := []
 		var g2: Dictionary = main.game_over_rects()
-		for k in ["replay", "menu", "chips"]:
-			if (g2[k] as Rect2).intersects(kr2):
+		for k in ["replay", "menu", "chips", "graves"]:
+			if g2.has(k) and (g2[k] as Rect2).intersects(kr2):
 				hit.append(k)
+		if g2.has("graves"):
+			for k in ["replay", "menu", "chips", "total"]:
+				if (g2.graves as Rect2).intersects(g2[k]):
+					hit.append("graves over " + k)
 		for k in ["replay", "menu"]:
 			if (g2[k] as Rect2).intersects(g2.total):
 				hit.append(k + " over the total")
@@ -597,6 +613,9 @@ func _fit_check() -> void:
 			if Ui.text_width(tx.call(b.label), h * 0.42) + h * 0.6 > b.rect.size.x - 4: bad.append([loc, b.label])
 		if Ui.text_width(tx.call("TAP TO START"), 9.0 * 1.04) + 19 > main.WIDTH - 16: bad.append([loc, "TAP TO START"])
 		if Ui.text_width(tx.call("PAUSED"), 9) > 96: bad.append([loc, "PAUSED"])
+		for k in Graves.KINDS:  # the grave band (strip + line on one row) fits the frame
+			var bw: float = 6 + main.GRAVE_STRIP_W + 3 + Ui.text_width("1000 m", 5) + 6 + 8 + Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], main.GRAVE_LINE_SIZE)
+			if bw > main.WIDTH - 8: bad.append([loc, Graves.LINES[k]])
 	TranslationServer.set_locale(shot_locale)
 	print("     widest killer pill per locale: ", widest)
 	_check(bad.is_empty(), "every string fits at every locale %s" % str(bad))
