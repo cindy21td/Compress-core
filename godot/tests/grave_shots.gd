@@ -1,7 +1,8 @@
 ## Score-screen captures with grave marks (design check and AX pre-flight; not
 ## in the export). Seeds nine earlier run ends, plays a short run, dies, and
 ## saves the score screen per style and locale.
-##   Godot --path . res://tests/grave_shots.tscn -- <dir> [seed]
+##   Godot --path . --resolution 1280x591 res://tests/grave_shots.tscn -- <dir> [seed] [tag]
+## (1280x591 is a 19.5:9 phone, 1280x720 a 16:9 one.)
 extends Node
 
 var main: Node2D
@@ -34,12 +35,14 @@ func _ready() -> void:
 		t += 0.05
 	await _wait(2.2)
 	print("died at %d m, graves %s, line '%s'" % [w.get_distance(), str(main.graves), main._grave_line()])
-	for loc in ["en", "de", "ja"]:
+	var tag: String = args[2] if args.size() > 2 else ""
+	print("grave card %s (frame %s)" % [str(main.grave_card_rect), str(get_viewport().get_visible_rect().size)])
+	for loc in ["en", "de", "fr", "ja"]:
 		TranslationServer.set_locale(loc)
 		main._layout_game_over()
 		await _wait(0.1)
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png(dir.path_join("grave_%s.png" % loc))
+		get_viewport().get_texture().get_image().save_png(dir.path_join("grave_%s%s.png" % [tag, loc]))
 	TranslationServer.set_locale("en")
 	get_tree().quit()
 

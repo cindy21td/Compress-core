@@ -593,6 +593,7 @@ func _fit_check() -> void:
 	var banners := ["STAGE %d", "RUSH", "THE DEVOURER", "DEVOURER DOWN +%d", "SHIELD", "SLOW-MO", "DOUBLE POINTS", "SOUL MAGNET"]
 	var bad := []
 	var widest := {}
+	var band_w := {}
 	for loc in cols:
 		TranslationServer.set_locale(loc)
 		var tx := func(k: String) -> String: return String(TranslationServer.translate(k))
@@ -613,9 +614,17 @@ func _fit_check() -> void:
 			if Ui.text_width(tx.call(b.label), h * 0.42) + h * 0.6 > b.rect.size.x - 4: bad.append([loc, b.label])
 		if Ui.text_width(tx.call("TAP TO START"), 9.0 * 1.04) + 19 > main.WIDTH - 16: bad.append([loc, "TAP TO START"])
 		if Ui.text_width(tx.call("PAUSED"), 9) > 96: bad.append([loc, "PAUSED"])
-		for k in Graves.KINDS:  # the grave band (strip + line on one row) fits the frame
-			var bw: float = 6 + main.GRAVE_STRIP_W + 4 + Ui.text_width("1000 m", 5) + 6 + 8 + Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], main.GRAVE_LINE_SIZE)
-			if bw > main.WIDTH - 8: bad.append([loc, Graves.LINES[k]])
+		for k in Graves.KINDS:  # each grave line fits the band's fixed text column
+			if Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], main.GRAVE_LINE_SIZE) > main._grave_text_width(): bad.append([loc, Graves.LINES[k]])
+		if 7 + Ui.text_width(tx.call(main.GRAVE_CAPTION) % 10, main.GRAVE_CAP_SIZE) > main._grave_text_width(): bad.append([loc, main.GRAVE_CAPTION])
+		_check(loc == "en" or tx.call(main.GRAVE_CAPTION) != main.GRAVE_CAPTION, "grave caption translated for %s" % loc)
+		main._grave_text_w = -1.0  # measured again under this locale: must come out the same
+		band_w[loc] = main._grave_card_size(true).x
+	# The grave band (strip, end label, caption + line) is one width in every
+	# language, and fits the narrowest phone this ships to (16:9, no insets).
+	var bw: float = main._grave_card_size(true).x
+	_check(band_w.values().all(func(v): return is_equal_approx(v, bw)), "the grave band is one width in every language %s" % str(band_w))
+	_check(bw <= main.HEIGHT * 16.0 / 9.0 - 8, "the grave band (%.1f) fits a 16:9 phone (%.1f)" % [bw, main.HEIGHT * 16.0 / 9.0 - 8])
 	TranslationServer.set_locale(shot_locale)
 	print("     widest killer pill per locale: ", widest)
 	_check(bad.is_empty(), "every string fits at every locale %s" % str(bad))

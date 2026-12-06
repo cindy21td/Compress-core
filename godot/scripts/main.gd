@@ -1264,18 +1264,32 @@ func _draw_pause(ci: CanvasItem) -> void:
 # --- Grave marks (1.3) -------------------------------------------------------
 # A card with the last ten run ends on a distance strip: each mark is the thing
 # that ended that run, standing where it happened (0 m at the left tick, the
-# strip's end labelled); this run is the larger mark on a gold disc. Under it,
-# one line names the killer that got the player most often (Graves.line).
+# strip's end labelled under its tick); this run is the mark on a gold disc.
+# Beside it, a headstone and "Last 10" caption over one line that names the
+# killer that got the player most often (Graves.line).
 # The card is placed like the buttons: never over the killer, its pill, the
 # total, a button or the chips; skipped when nothing fits.
-const GRAVE_STRIP_W := 60.0
-const GRAVE_ICON := 10.0
+# Its width is the same in every language and state (sized for the widest
+# caption and line of all eight), so the layout never jumps.
+const GRAVE_ICON := 15.0  # a fifth of a 75 px sheet cell: an exact ratio, no odd resampling
+const GRAVE_CELLS := 6
+const GRAVE_STRIP_W := GRAVE_ICON * GRAVE_CELLS
+const GRAVE_H := 19.0
 const GRAVE_LINE_SIZE := 5.5
+const GRAVE_CAP_SIZE := 4.6
+const GRAVE_END_SIZE := 5.0
+const GRAVE_LOCALES := ["en", "es", "pt_BR", "fr", "de", "ja", "ko", "zh_Hans"]
+const GRAVE_CAPTION := "Last %d"
 var grave_card_rect := Rect2()  # UI space; empty: no card this time
+var _grave_text_w := -1.0  # widest caption/line of every language, measured once
 
 
 func _grave_line() -> String:
 	return Graves.line(graves)
+
+
+func _grave_caption() -> String:
+	return String(TranslationServer.translate(GRAVE_CAPTION)) % graves.size()
 
 
 func _has_strip() -> bool:
@@ -1286,12 +1300,39 @@ func _grave_end_label() -> String:
 	return "%d m" % Graves.strip_end(graves)
 
 
+## Room right of the strip for its end label, sized for the widest it can be.
+func _grave_end_slot() -> float:
+	return maxf(Ui.text_width("8888 m", GRAVE_END_SIZE), Ui.text_width(_grave_end_label(), GRAVE_END_SIZE))
+
+
+## The text column's width: the widest caption (with its headstone) or line in
+## any of the eight languages, with the widest numbers.
+func _grave_text_width() -> float:
+	if _grave_text_w >= 0.0:
+		return _grave_text_w
+	var w := 0.0
+	for loc in GRAVE_LOCALES:
+		var t: Translation = TranslationServer.get_translation_object(loc)
+		var tx := func(k: String) -> String:
+			var m := String(t.get_message(k)) if t != null else ""
+			return m if m != "" else k
+		w = maxf(w, 7 + Ui.text_width(tx.call(GRAVE_CAPTION) % 10, GRAVE_CAP_SIZE))
+		for k in Graves.KINDS:
+			w = maxf(w, Ui.text_width(tx.call(Graves.LINES[k]) % [10, 10], GRAVE_LINE_SIZE))
+	_grave_text_w = ceilf(w)
+	return _grave_text_w
+
+
+## x where the strip section ends (its end label included), from the card's left.
+func _grave_strip_section() -> float:
+	return 6 + GRAVE_STRIP_W + 3 + _grave_end_slot() + 5
+
+
 func _grave_card_size(with_line: bool) -> Vector2:
-	var w := 6 + GRAVE_STRIP_W + 4 + Ui.text_width(_grave_end_label(), 5) + 6
-	var gl := _grave_line()
-	if with_line and gl != "":
-		w += 4 + Ui.text_width(gl, GRAVE_LINE_SIZE) + 4
-	return Vector2(w, 19)
+	var w := _grave_strip_section()
+	if with_line:
+		w += 5 + _grave_text_width() + 6
+	return Vector2(w, GRAVE_H)
 
 
 ## A band along the top first (the strip, then the line on the same row),
@@ -1337,7 +1378,7 @@ func _grave_icon(ci: CanvasItem, kind: String, r: Rect2, a: float) -> void:
 		Graves.KNIGHT: _region(ci, Assets.knight_anim.key_frame(0), r, m)
 		Graves.GHOST: _region(ci, Assets.summoner_anim.key_frame(0), r, m)
 		Graves.PIG: ci.draw_texture_rect_region(Assets.pig_texture, r, Assets.pig_anim.key_frame(0), m)
-		Graves.DEVOURER: ci.draw_texture_rect_region(Assets.boss_texture, Rect2(r.position + Vector2(-r.size.x * 0.3, r.size.y * 0.1), Vector2(r.size.x * 1.6, r.size.y * 0.9)), Assets.boss_anim.key_frame(0), m)
+		Graves.DEVOURER: ci.draw_texture_rect_region(Assets.boss_texture, Rect2(r.position + Vector2(0, r.size.y * 0.235), Vector2(r.size.x, r.size.x * 240.0 / 314.0)), Assets.boss_anim.key_frame(0), m)  # kept inside its cell
 		_:  # unknown: a plain headstone
 			var s := Rect2(r.get_center() - Vector2(2.5, 0), Vector2(5, 6))
 			Ui._round_rect(ci, s.grow(0.6), 2.4, Color(Ui.INK, a))
@@ -1349,6 +1390,16 @@ static func grave_x(metres: int, end: int, x0: float, x1: float) -> float:
 	return x0 + (x1 - x0) * clampf(float(metres) / maxf(end, 1), 0, 1)
 
 
+## A small headstone, `h` tall, its foot centred at `foot`.
+func _headstone(ci: CanvasItem, foot: Vector2, h: float, a: float) -> void:
+	var w := h * 0.78
+	var s := Rect2(foot - Vector2(w / 2, h), Vector2(w, h))
+	Ui._round_rect(ci, s.grow(0.6), w * 0.45, Color(Ui.INK, a))
+	Ui._round_rect(ci, s, w * 0.4, Color(0.75, 0.74, 0.7, a))
+	ci.draw_line(Vector2(foot.x, s.position.y + h * 0.25), Vector2(foot.x, s.position.y + h * 0.7), Color(Ui.INK, a * 0.7), 0.6)
+	ci.draw_line(Vector2(foot.x - w * 0.22, s.position.y + h * 0.4), Vector2(foot.x + w * 0.22, s.position.y + h * 0.4), Color(Ui.INK, a * 0.7), 0.6)
+
+
 func _draw_grave_card(ci: CanvasItem, a: float) -> void:
 	if not grave_card_rect.has_area() or a <= 0.0:
 		return
@@ -1356,18 +1407,20 @@ func _draw_grave_card(ci: CanvasItem, a: float) -> void:
 	Ui.panel(ci, r, Color(Ui.PAPER, a), 5, 1, 1)
 	var x0 := r.position.x + 6
 	var x1 := x0 + GRAVE_STRIP_W
-	var y := r.position.y + 15.5  # the strip's line; marks stand on it
+	var y := r.position.y + 16.8  # the strip's line; marks stand on it
 	ci.draw_line(Vector2(x0, y), Vector2(x1, y), Color(Ui.INK, a * 0.8), 1.0)
 	for e in [x0, x1]:
-		ci.draw_line(Vector2(e, y - 2), Vector2(e, y + 2), Color(Ui.INK, a * 0.8), 1.0)
-	Ui.text(ci, _grave_end_label(), Vector2(x1 + 4, y - 3.2), 5, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
+		ci.draw_line(Vector2(e, y - 2), Vector2(e, y + 1.5), Color(Ui.INK, a * 0.8), 1.0)
+	# The end label in its own slot right of the end tick, on the strip's line.
+	Ui.text(ci, _grave_end_label(), Vector2(x1 + 3, y - 5.2), GRAVE_END_SIZE, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
 	# One sprite per cell (the killer that ended most runs there) with a count;
 	# a second killer in the same cell peeks out small behind it. The cell
 	# with this run shows its killer on a gold disc.
-	var n := int(GRAVE_STRIP_W / GRAVE_ICON)
+	var n := GRAVE_CELLS
 	var cells := Graves.bins(graves, Graves.strip_end(graves), n)
 	var last := graves.size() - 1
 	var lc := clampi(int(floor(float(graves[last][0]) / Graves.strip_end(graves) * n)), 0, n - 1)
+	var badges := []  # drawn after every sprite, so no neighbour covers one
 	for c in n:
 		var kinds: Array = cells[c]
 		if kinds.is_empty():
@@ -1379,17 +1432,24 @@ func _draw_grave_card(ci: CanvasItem, a: float) -> void:
 		var ir := Rect2(cx - GRAVE_ICON / 2, y - GRAVE_ICON - 0.5, GRAVE_ICON, GRAVE_ICON)
 		ci.draw_line(Vector2(cx, y - 1), Vector2(cx, y + 1.5), Color(Ui.INK, a * 0.6), 1.0)
 		if c == lc:
-			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.55 + 0.8, Color(Ui.INK, a))
-			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.55, Color(Ui.GOLD, a))
-		if kinds.size() > 1:
-			_grave_icon(ci, kinds[1][0], Rect2(ir.end.x - 3.5, ir.end.y - 6.5, 6, 6), a * 0.85)
+			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.5 + 0.8, Color(Ui.INK, a))
+			ci.draw_circle(ir.get_center(), GRAVE_ICON * 0.5, Color(Ui.GOLD, a))
+		if kinds.size() > 1 and c != lc:  # never tucked under this run's disc
+			_grave_icon(ci, kinds[1][0], Rect2(ir.end.x - 7.0, ir.end.y - 9.0, 9.0, 9.0), a * 0.9)
 		_grave_icon(ci, kinds[0][0], ir, a)
 		if kinds[0][1] > 1:
-			var bc := ir.position + Vector2(GRAVE_ICON - 1.5, 2.0)
-			ci.draw_circle(bc, 3.0, Color(Ui.INK, a))
-			Ui.text(ci, str(kinds[0][1]), bc + Vector2(0, -2.3), 4.6, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
+			badges.append([ir.position + Vector2(GRAVE_ICON - 3.6, 3.6), kinds[0][1]])
+	for b in badges:
+		ci.draw_circle(b[0], 4.4, Color(Color.WHITE, a))
+		ci.draw_circle(b[0], 3.7, Color(Ui.INK, a))
+		Ui.text(ci, str(b[1]), b[0] + Vector2(0, -2.9), 6.0, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_CENTER, Color(0, 0, 0, 0))
+	# The text column: a headstone and "Last 10" over the top killer's line.
+	var lx0 := r.position.x + _grave_strip_section() + 5
+	if r.end.x - lx0 < _grave_text_width():
+		return
+	ci.draw_line(Vector2(lx0 - 5, r.position.y + 3), Vector2(lx0 - 5, r.end.y - 3), Color(Ui.INK, a * 0.25), 1.0)
+	_headstone(ci, Vector2(lx0 + 2.5, r.position.y + 7.6), 5.4, a)
+	Ui.text(ci, _grave_caption(), Vector2(lx0 + 7, r.position.y + 2.2), GRAVE_CAP_SIZE, Color(Ui.INK, a * 0.85), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
 	var gl := _grave_line()
-	var lx0 := x1 + 4 + Ui.text_width(_grave_end_label(), 5) + 6
-	if gl != "" and r.end.x - lx0 >= Ui.text_width(gl, GRAVE_LINE_SIZE):
-		ci.draw_line(Vector2(lx0 - 3, r.position.y + 3), Vector2(lx0 - 3, r.end.y - 3), Color(Ui.INK, a * 0.25), 1.0)
-		Ui.text(ci, gl, Vector2(lx0 + 1, r.position.y + 5), GRAVE_LINE_SIZE, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
+	if gl != "":
+		Ui.text(ci, gl, Vector2(lx0, r.position.y + 9.6), GRAVE_LINE_SIZE, Color(Ui.INK, a), HORIZONTAL_ALIGNMENT_LEFT, Color(0, 0, 0, 0))
